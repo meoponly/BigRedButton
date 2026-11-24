@@ -142,6 +142,30 @@ header{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:20
 .card{background:#150b38;border:1px solid var(--line);border-radius:22px;padding:24px;width:100%;max-width:380px;max-height:92vh;overflow:auto}
 .card h2{margin:0 0 4px;font-size:21px}
 .card p{margin:0 0 18px;color:var(--mut);font-size:13px}
+.chips{display:flex;gap:8px;margin:16px 0 12px;overflow:auto}
+.chip{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--mut);padding:7px 14px;border-radius:20px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.chip.on{background:#fff;color:#12092e;border-color:#fff}
+.row{cursor:pointer;transition:background .15s}.row:hover{background:rgba(255,255,255,.09)}
+.ptitle{margin:0 auto;font-weight:700;font-size:16px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.ban{height:0;padding-top:25%;background:linear-gradient(135deg,#3a1170,#8a1535) center/cover no-repeat}
+.ban.edit{border-radius:14px}
+.phd{display:flex;align-items:flex-start;gap:14px;padding:0 16px 16px;margin-top:-34px}
+.av.big{width:76px;height:76px;font-size:30px;border:4px solid #1a0f40;flex:none}
+.pinfo{flex:1;min-width:0;padding-top:38px}
+.pname{font-size:20px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap;word-break:break-word}
+.pbio{color:var(--mut);font-size:14px;margin-top:4px;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.icon.sm{width:36px;height:36px;border-radius:10px;margin-top:42px;flex:none}
+.stats{margin-top:12px}
+.inv{margin-top:14px;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:20px;padding:18px}
+.inv h3{margin:0 0 4px;font-size:16px}
+.inv p{margin:0 0 12px;color:var(--mut);font-size:13px}
+.invrow{display:flex;gap:8px}
+.invrow input{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;padding:0 12px;font:inherit;font-size:13px;user-select:text;-webkit-user-select:text;outline:none}
+.invrow .btn{padding:0 16px}
+.invn{margin-top:10px;font-size:13px;color:var(--mut)}
+.form textarea{width:100%;min-height:84px;resize:vertical;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;padding:12px 14px;font:inherit;outline:none;user-select:text;-webkit-user-select:text}
+.btns{display:flex;gap:10px}.btns .btn{flex:1}
 </style>
 </head>
 <body>
@@ -156,11 +180,12 @@ header{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:20
 <section class="panel" id="panel">
   <div class="ph">
     <button class="icon" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <div class="tabs"><button class="tab on" data-t="lb">Leaderboard</button><button class="tab" data-t="pf">Profile</button></div>
+    <div class="tabs" id="tabs"><button class="tab on" data-t="lb">Leaderboard</button><button class="tab" data-t="pf">Profile</button></div>
+    <div class="ptitle" id="ptitle" style="display:none"></div>
     <span class="sp"></span>
   </div>
-  <div class="pb" id="tabLb"><div class="wr" id="wr"></div><div class="sec">Top 50 players</div><div id="list"></div></div>
-  <div class="pb" id="tabPf" style="display:none"><div id="pfHost"></div></div>
+  <div class="pb" id="vLb"><div class="wr" id="wr"></div><div class="chips" id="chips"></div><div id="list"></div></div>
+  <div class="pb" id="vPf" style="display:none"></div>
   <div class="pin" id="pin"></div>
 </section>
 <div class="modal" id="authm"><div class="card"><h2>Sign in to compete</h2><p>Join the world leaderboard with Google or email.</p>
@@ -291,11 +316,18 @@ header{position:fixed;left:0;right:0;top:env(safe-area-inset-top,0px);z-index:20
 
 /* ====== competition layer ====== */
 var subEl=$('sub');
-var total=0,run=0,best=0,world={n:0,name:''},runTimer=null,saveTimer=null,saving=false,dirty=false;
-var db=null,uid=null,me=null;
+var total=0,run=0,best=0,streak=0,bestStreak=0,lastDay=0,joined=0,world={n:0,name:''},runTimer=null,saveTimer=null,saving=false,dirty=false;
+var db=null,uid=null,me=null,editing=false,needName=false,claimed=false,view='',userName='',navs=0;
+var board='total',top=[],topLoaded=false,qRef=null,ranks={},holder=null,holderUid=null;
+var NAME_RE=/^[A-Za-z0-9_]{3,16}$/;
+var REF=(new URLSearchParams(location.search)).get('ref');if(!/^[A-Za-z0-9]{20,40}$/.test(REF||''))REF=null;
+var BOARDS={total:{node:'totals',field:'total',label:'Clicks'},best:{node:'bests',field:'best',label:'Best run'},streak:{node:'streaks',field:'bestStreak',label:'Streak'}};
 function setTotal(v){total=v;count=v;num.textContent=count}
+function today(){return Math.floor((Date.now()-new Date().getTimezoneOffset()*60000)/864e5)}
+function touch(){var d=today();if(lastDay!==d){streak=lastDay===d-1?streak+1:1;lastDay=d;if(streak>bestStreak)bestStreak=streak}}
+function effStreak(s,ld){return ld>=today()-1?s:0}
 function onPress(){
-  total=count;run++;
+  total=count;run++;touch();
   clearTimeout(runTimer);runTimer=setTimeout(endRun,1400);
   if(me)markDirty();
 }
@@ -332,9 +364,11 @@ function endRun(){
   finale(n,wr?'NEW WORLD RECORD':(pb&&me?'PERSONAL BEST':'CLICKS'));
   bigSound(n,wr);hud();flush();
 }
+
 /* ---------- helpers ---------- */
 function fmt(n){return Number(n||0).toLocaleString('en-US')}
 function flag(c){return c&&c.length===2?String.fromCodePoint(127397+c.charCodeAt(0),127397+c.charCodeAt(1)):'🌍'}
+function el(tag,cls,txt){var d=document.createElement(tag);if(cls)d.className=cls;if(txt!=null)d.textContent=txt;return d}
 function countries(){
   var out=[],dn;try{dn=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'})}catch(e){return[['IN','India'],['US','United States'],['GB','United Kingdom']]}
   var skip=' AC CP DG EA EU EZ IC TA UN XA XB ZZ QO ';
@@ -342,14 +376,35 @@ function countries(){
   return out.sort(function(x,y){return x[1].localeCompare(y[1])});
 }
 var COUNTRIES=countries();
-function avatarEl(p,cls){
-  var d=document.createElement('div');d.className='av'+(cls?' '+cls:'');
-  if(p&&typeof p.avatar==='string'&&p.avatar.indexOf('data:image/jpeg;base64,')===0){var i=document.createElement('img');i.src=p.avatar;i.alt='';d.appendChild(i)}
-  else d.textContent=((p&&p.name)||'?').charAt(0).toUpperCase();
+function okImg(v){return typeof v==='string'&&v.indexOf('data:image/jpeg;base64,')===0}
+function avatarEl(p){
+  var d=el('div','av');
+  if(p&&okImg(p.avatar)){var i=new Image();i.src=p.avatar;i.alt='';d.appendChild(i)}else d.textContent=((p&&p.name)||'?').charAt(0).toUpperCase();
   return d;
 }
+function flagEl(c){
+  var w=el('span','fl');
+  if(!c||c.length!==2){w.textContent='🌍';return w}
+  var i=new Image();i.alt=c;i.src='https://flagcdn.com/w40/'+c.toLowerCase()+'.png';
+  i.onerror=function(){w.textContent=flag(c)};w.appendChild(i);return w;
+}
+function setBan(d,src){d.style.backgroundImage=okImg(src)?'url('+src+')':''}
+function resizeImg(file,w,h,q,cb){
+  var img=new Image(),u=URL.createObjectURL(file);
+  img.onload=function(){
+    var c=document.createElement('canvas');c.width=w;c.height=h;var x=c.getContext('2d');
+    var sc=Math.max(w/img.width,h/img.height),sw=w/sc,sh=h/sc;
+    x.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,0,0,w,h);URL.revokeObjectURL(u);cb(c.toDataURL('image/jpeg',q));
+  };img.src=u;
+}
+function panelOpen(){return $('panel').classList.contains('on')}
+function signPrompt(host,msg){
+  host.textContent='';var e=el('div','empty',msg);
+  var sb=el('button','btn alt','Sign in');sb.style.marginTop='14px';sb.onclick=function(){$('authm').classList.add('on')};
+  e.appendChild(document.createElement('br'));e.appendChild(sb);host.appendChild(e);
+}
 
-/* ---------- data (Firebase) ---------- */
+/* ---------- Firebase data ---------- */
 var firebaseConfig={
   apiKey:"AIzaSyD1WCOzRfz13BBTGnwMLOcNrdJcTxa5Wrs",
   authDomain:"meoponly-dev.firebaseapp.com",
@@ -360,46 +415,85 @@ var firebaseConfig={
   appId:"1:842770018994:web:eb2bdf96a9f135a9220fab",
   measurementId:"G-FZMGWDHHX1"
 };
-var auth=null,rtdb=null,top=[],myRank=0;
+var auth=null,rtdb=null;
 try{firebase.initializeApp(firebaseConfig);auth=firebase.auth();rtdb=firebase.database()}catch(e){}
-function ranked(){return top}
+function pl(pr){return{name:pr.name,avatar:pr.avatar||'',country:pr.country,total:total,best:best,streak:streak,bestStreak:bestStreak,lastDay:lastDay,joined:joined,updated:Date.now()}}
+function multi(up){up['totals/'+uid]=total;up['bests/'+uid]=best;up['streaks/'+uid]=bestStreak;return up}
 function markDirty(){dirty=true;if(!saveTimer)saveTimer=setTimeout(flush,4000)}
 function flush(){
   clearTimeout(saveTimer);saveTimer=null;
   if(!db||!me||!dirty||saving)return;
   dirty=false;saving=true;
-  var up={};
-  up['players/'+uid]={name:me.name,avatar:me.avatar||'',country:me.country,total:total,best:best,updated:Date.now()};
-  up['totals/'+uid]=total;
-  rtdb.ref().update(up).then(function(){saving=false;refreshRank();if(dirty)markDirty()},function(){saving=false;dirty=true});
+  var up={};up['players/'+uid]=pl(me);multi(up);
+  rtdb.ref().update(up).then(function(){saving=false;rankFor('total');if(board!=='total')rankFor(board);if(dirty)markDirty()},function(){saving=false;dirty=true});
 }
-function refreshRank(){
+function mine(b){return b==='total'?total:b==='best'?best:bestStreak}
+function rankFor(b){
   if(!db||!me)return;
-  rtdb.ref('totals').orderByValue().startAt(total+1).once('value').then(function(s){
-    myRank=s.numChildren()+1;if(panelOpen())render();
-  }).catch(function(){});
+  rtdb.ref(BOARDS[b].node).orderByValue().startAt(mine(b)+1).once('value').then(function(s){ranks[b]=s.numChildren()+1;refresh()}).catch(function(){});
 }
 function hud(){
-  
   var bits=[];
-  if(me)bits.push('Best run '+fmt(best));
+  if(me){bits.push('Best run '+fmt(best));var es=effStreak(streak,lastDay);if(es)bits.push(es+'-day streak')}
   if(world.n)bits.push('World record '+fmt(world.n));
   subEl.textContent=bits.length?bits.join('  ·  '):(db?'Press the button':'Playing as guest');
 }
+function loadHolder(){
+  if(!world.uid){holder=null;holderUid=null;return}
+  if(holderUid===world.uid&&holder)return;
+  holderUid=world.uid;
+  rtdb.ref('players/'+world.uid).once('value').then(function(s){holder=s.val();refresh()}).catch(function(){});
+}
+function listenBoard(){
+  if(qRef)qRef.off();
+  topLoaded=false;
+  qRef=rtdb.ref('players').orderByChild(BOARDS[board].field).limitToLast(50);
+  qRef.on('value',function(s){top=[];s.forEach(function(c){var v=c.val();v.id=c.key;top.push(v)});top.reverse();topLoaded=true;refresh()});
+  rankFor(board);
+}
 function attach(){
-  rtdb.ref('meta/record').on('value',function(s){world=s.val()||{n:0,name:''};hud();loadHolder();if(panelOpen())render()});
-  rtdb.ref('players').orderByChild('total').limitToLast(50).on('value',function(s){
-    topLoaded=true;top=[];s.forEach(function(c){var v=c.val();v.id=c.key;top.push(v)});top.reverse();
-    if(panelOpen())render();
-  });
-  rtdb.ref('players/'+uid).once('value').then(function(s){
-    var v=s.val();
-    if(v){me={name:v.name,avatar:v.avatar,country:v.country};setTotal(Math.max(total,v.total||0));best=Math.max(best,v.best||0);$('onb').classList.remove('on');hud();refreshRank();dirty=true;flush()}
-    else showOnboard();
+  rtdb.ref('meta/record').on('value',function(s){world=s.val()||{n:0,name:''};hud();loadHolder();refresh()});
+  listenBoard();
+  Promise.all([rtdb.ref('players/'+uid).once('value'),rtdb.ref('profiles/'+uid).once('value')]).then(function(r){
+    var v=r[0].val(),pf=r[1].val()||{};
+    if(!v){showOnboard();return}
+    var guest=total>0;
+    me={name:v.name,avatar:v.avatar||'',country:v.country,banner:pf.banner||'',bio:pf.bio||''};
+    joined=v.joined||Date.now();
+    setTotal(Math.max(total,v.total||0));best=Math.max(best,v.best||0);
+    if((v.lastDay||0)>=lastDay){streak=v.streak||0;lastDay=v.lastDay||0}
+    bestStreak=Math.max(bestStreak,v.bestStreak||0);
+    if(guest)touch();
+    $('onb').classList.remove('on');hud();rankFor('total');dirty=true;flush();claimLegacy();route();
   });
 }
-function detach(){try{rtdb.ref('meta/record').off();rtdb.ref('players').off()}catch(e){}}
-function authErr(e,el){el.textContent=(e&&e.message?e.message:'Something went wrong').replace('Firebase: ','').replace(/ \(auth\/.*\)\.?/,'')}
+function detach(){try{rtdb.ref('meta/record').off();if(qRef)qRef.off()}catch(e){}}
+function claimLegacy(){
+  var key=me.name.toLowerCase();
+  function need(){needName=true;editing=true;if(location.hash!=='#/profile')location.hash='#/profile';else route()}
+  if(!NAME_RE.test(me.name)){need();return}
+  rtdb.ref('usernames/'+key).once('value').then(function(s){
+    var o=s.val();
+    if(o===uid){claimed=true;return}
+    if(!o)rtdb.ref('usernames/'+key).set(uid).then(function(){claimed=true},need);else need();
+  }).catch(function(){});
+}
+function saveProfile(p,err,btn){
+  if(!db){err.textContent='Sign in first.';return}
+  var isNew=!me,key=p.name.toLowerCase(),old=me?me.name.toLowerCase():null,up={};
+  up['usernames/'+key]=uid;
+  if(old&&old!==key&&claimed)up['usernames/'+old]=null;
+  if(!joined)joined=Date.now();
+  var pr=Object.assign({},me||{},p);
+  up['players/'+uid]=pl(pr);multi(up);
+  up['profiles/'+uid]={banner:pr.banner||'',bio:pr.bio||''};
+  if(isNew&&REF&&REF!==uid)up['invites/'+REF+'/'+uid]=true;
+  btn.disabled=true;
+  rtdb.ref().update(up).then(function(){
+    me=pr;claimed=true;needName=false;editing=false;dirty=false;$('onb').classList.remove('on');hud();rankFor('total');route();
+  }).catch(function(){btn.disabled=false;err.textContent='That username is taken or invalid. Try another one.'});
+}
+function authErr(e,el2){el2.textContent=(e&&e.message?e.message:'Something went wrong').replace('Firebase: ','').replace(/ \(auth\/.*\)\.?/,'')}
 function setupAuth(){
   var em=$('aEmail'),pw=$('aPass'),er=$('aErr');
   $('aGoogle').onclick=function(){er.textContent='';auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function(e){authErr(e,er)})};
@@ -412,33 +506,51 @@ function init(){
   setupAuth();
   auth.onAuthStateChanged(function(u){
     if(u){uid=u.uid;db=rtdb;$('authm').classList.remove('on');attach()}
-    else{if(db)detach();uid=null;db=null;me=null;top=[];myRank=0;hud();$('authm').classList.add('on')}
+    else{if(db)detach();uid=null;db=null;me=null;claimed=false;top=[];ranks={};hud();$('authm').classList.add('on');route()}
   });
 }
 
-/* ---------- leaderboard + profile ---------- */
-var holder=null,holderUid=null,topLoaded=false;
-function panelOpen(){return $('panel').classList.contains('on')}
-function loadHolder(){
-  if(!world.uid){holder=null;holderUid=null;return}
-  if(holderUid===world.uid&&holder)return;
-  holderUid=world.uid;
-  rtdb.ref('players/'+world.uid).once('value').then(function(s){holder=s.val();if(panelOpen())render()}).catch(function(){});
+/* ---------- routing: #/leaderboard  #/profile  #/u/username ---------- */
+function route(){
+  navs++;
+  var parts=location.hash.replace(/^#\/?/,'').split('/'),r=parts[0];
+  if(r==='leaderboard'||r==='profile'||(r==='u'&&parts[1])){
+    userName=r==='u'?decodeURIComponent(parts[1]):'';
+    if(userName&&me&&userName.toLowerCase()===me.name.toLowerCase()){location.replace('#/profile');return}
+    var nv=r==='u'?'user':r;
+    if(nv!==view&&!needName)editing=false;
+    view=nv;$('panel').classList.add('on');show();
+  }else{$('panel').classList.remove('on');view='';editing=false}
 }
-function flagEl(c){
-  var w=document.createElement('span');w.className='fl';
-  if(!c||c.length!==2){w.textContent='🌍';return w}
-  var i=new Image();i.alt=c;i.src='https://flagcdn.com/w40/'+c.toLowerCase()+'.png';
-  i.onerror=function(){w.textContent=flag(c)};w.appendChild(i);return w;
+function show(){
+  var u=view==='user';
+  $('tabs').style.display=u?'none':'';$('ptitle').style.display=u?'':'none';$('ptitle').textContent=userName;
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){b.classList.toggle('on',(b.dataset.t==='lb')===(view==='leaderboard'))});
+  $('vLb').style.display=view==='leaderboard'?'':'none';$('pin').style.display=view==='leaderboard'?'':'none';$('vPf').style.display=view==='leaderboard'?'none':'';
+  if(view==='leaderboard'){buildChips();render()}else if(view==='profile')buildProfile();else buildUser(userName);
 }
-function el(tag,cls,txt){var d=document.createElement(tag);if(cls)d.className=cls;if(txt!=null)d.textContent=txt;return d}
+function refresh(){if(!panelOpen())return;if(view==='leaderboard')render();else if(view==='profile'&&!editing)buildProfile()}
+function go(h){location.hash=h}
+window.addEventListener('hashchange',route);
+$('lbBtn').onclick=function(){go('#/leaderboard')};
+$('back').onclick=function(){if(navs>1)history.back();else location.hash=''};
+Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){b.onclick=function(){go(b.dataset.t==='lb'?'#/leaderboard':'#/profile')}});
+
+/* ---------- leaderboard ---------- */
+function buildChips(){
+  var c=$('chips');c.textContent='';
+  Object.keys(BOARDS).forEach(function(k){
+    var b=el('button','chip'+(k===board?' on':''),BOARDS[k].label);
+    b.onclick=function(){board=k;listenBoard();buildChips();render()};c.appendChild(b);
+  });
+}
+function score(p,b){return b==='total'?fmt(p.total):b==='best'?fmt(p.best):fmt(p.bestStreak)+'d'}
 function row(p,rank,isMe){
   var r=el('div','row'+(isMe?' me':'')+(typeof rank==='number'&&rank<=3?' top'+rank:''));
-  r.appendChild(el('div','rk',rank));
-  r.appendChild(avatarEl(p));
-  var nm=el('div','nm',p.name||'Player');
-  if(isMe)nm.appendChild(el('span','tag','YOU'));
-  r.appendChild(nm);r.appendChild(flagEl(p.country));r.appendChild(el('div','sc',fmt(p.total)));
+  r.appendChild(el('div','rk',rank));r.appendChild(avatarEl(p));
+  var nm=el('div','nm',p.name||'Player');if(isMe)nm.appendChild(el('span','tag','YOU'));
+  r.appendChild(nm);r.appendChild(flagEl(p.country));r.appendChild(el('div','sc',score(p,board)));
+  r.onclick=function(){go(isMe?'#/profile':'#/u/'+encodeURIComponent(p.name))};
   return r;
 }
 function render(){
@@ -447,99 +559,138 @@ function render(){
   wr.appendChild(ic);
   var tx=el('div','wrTx');tx.appendChild(el('div','lab','World record · longest run'));
   if(world.n){
-    tx.appendChild(el('div','val',fmt(world.n)));
-    var h=el('div','hold');var hp=holder||{name:world.name};
-    h.appendChild(avatarEl(hp));h.appendChild(el('div','nm',world.name||'Player'));if(holder)h.appendChild(flagEl(holder.country));
-    wr.appendChild(tx);wr.appendChild(h);
+    tx.appendChild(el('div','val',fmt(world.n)));wr.appendChild(tx);
+    var h=el('div','hold');h.appendChild(avatarEl(holder||{name:world.name}));h.appendChild(el('div','nm',world.name||'Player'));if(holder)h.appendChild(flagEl(holder.country));
+    if(world.name){h.style.cursor='pointer';h.onclick=function(){go(me&&world.uid===uid?'#/profile':'#/u/'+encodeURIComponent(world.name))}}
+    wr.appendChild(h);
   }else{tx.appendChild(el('div','none','No record yet. Click 100+ in one run to set it.'));wr.appendChild(tx)}
   var list=$('list'),pin=$('pin');list.textContent='';pin.textContent='';
-  if(!db){
-    var e=el('div','empty','Sign in to see the world leaderboard.');
-    var sb=el('button','btn alt','Sign in');sb.style.marginTop='14px';sb.onclick=function(){$('authm').classList.add('on')};
-    e.appendChild(document.createElement('br'));e.appendChild(sb);list.appendChild(e);return;
-  }
-  if(!topLoaded){list.appendChild(el('div','empty','Loading…'))}
-  else if(!top.length){list.appendChild(el('div','empty','No players yet. Be the first.'))}
-  top.forEach(function(p,i){var mine=p.id===uid;if(mine)p.total=total;list.appendChild(row(p,i+1,mine))});
+  if(!db){signPrompt(list,'Sign in to see the world leaderboard.');return}
+  if(!topLoaded)list.appendChild(el('div','empty','Loading…'));
+  else if(!top.length)list.appendChild(el('div','empty','No players yet. Be the first.'));
+  top.forEach(function(p,i){
+    var m=p.id===uid;if(m){p.total=total;p.best=best;p.bestStreak=bestStreak}
+    list.appendChild(row(p,i+1,m));
+  });
   if(me){
-    if(myRank>50)pin.appendChild(el('div','gap','···'));
-    pin.appendChild(row({name:me.name,avatar:me.avatar,country:me.country,total:total},myRank||'–',true));
+    var rk=ranks[board];if(rk>50)pin.appendChild(el('div','gap','···'));
+    pin.appendChild(row({name:me.name,avatar:me.avatar,country:me.country,total:total,best:best,bestStreak:bestStreak},rk||'–',true));
   }
 }
-function openPanel(tab){$('panel').classList.add('on');setTab(tab||'lb')}
-function setTab(t){
-  Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){b.classList.toggle('on',b.dataset.t===t)});
-  $('tabLb').style.display=t==='lb'?'':'none';$('tabPf').style.display=t==='pf'?'':'none';$('pin').style.display=t==='lb'?'':'none';
-  if(t==='lb')render();else buildProfile();
-}
-$('lbBtn').onclick=function(){openPanel('lb')};
-$('back').onclick=function(){$('panel').classList.remove('on')};
-Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){b.onclick=function(){setTab(b.dataset.t)}});
 
-function profileForm(host,init,btnText,onSave){
-  host.textContent='';
-  var st={avatar:init.avatar||''};
-  var f=document.createElement('div');f.className='form';
-  var pic=document.createElement('div');pic.className='pic';
-  var prev=avatarEl({name:init.name,avatar:st.avatar});pic.appendChild(prev);
-  var file=document.createElement('input');file.type='file';file.accept='image/*';file.style.display='none';
-  var pick=document.createElement('button');pick.type='button';pick.className='btn alt';pick.textContent='Choose photo';
-  pick.onclick=function(){file.click()};
-  file.onchange=function(){
-    var fl=file.files&&file.files[0];if(!fl)return;
-    var img=new Image(),u=URL.createObjectURL(fl);
-    img.onload=function(){
-      var c=document.createElement('canvas');c.width=c.height=96;var x=c.getContext('2d'),s=Math.min(img.width,img.height);
-      x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,96,96);URL.revokeObjectURL(u);
-      st.avatar=c.toDataURL('image/jpeg',.8);var n=avatarEl({name:name.value,avatar:st.avatar});pic.replaceChild(n,pic.firstChild);
-    };img.src=u;
+/* ---------- profile ---------- */
+function stat(l,v){var d=el('div','stat');d.appendChild(el('b',null,v));d.appendChild(el('span',null,l));return d}
+function invitesLine(node){rtdb.ref('invites/'+uid).once('value').then(function(s){node.textContent='Friends joined: '+s.numChildren()}).catch(function(){})}
+function inviteCard(){
+  var c=el('div','inv');c.appendChild(el('h3',null,'Invite friends'));
+  c.appendChild(el('p',null,'Share your link. Friends who join through it are counted here.'));
+  var link=location.href.split('#')[0].split('?')[0]+'?ref='+uid;
+  var r=el('div','invrow'),inp=el('input');inp.type='text';inp.readOnly=true;inp.value=link;inp.onclick=function(){inp.select()};
+  var b=el('button','btn','Copy');
+  b.onclick=function(){
+    if(navigator.share){navigator.share({title:'Big Red Button',text:'Think you can beat me at Big Red Button?',url:link}).catch(function(){});return}
+    var done=function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)};
+    if(navigator.clipboard)navigator.clipboard.writeText(link).then(done,function(){inp.select();document.execCommand('copy');done()});else{inp.select();document.execCommand('copy');done()}
   };
-  pic.appendChild(pick);pic.appendChild(file);f.appendChild(pic);
-  var l1=document.createElement('div'),lb1=document.createElement('label');lb1.textContent='Username';
-  var name=document.createElement('input');name.type='text';name.maxLength=16;name.value=init.name||'';name.placeholder='2–16 characters';
-  l1.appendChild(lb1);l1.appendChild(name);f.appendChild(l1);
-  var l2=document.createElement('div'),lb2=document.createElement('label');lb2.textContent='Country';
-  var sel=document.createElement('select'),o0=document.createElement('option');o0.value='';o0.textContent='Select your country';sel.appendChild(o0);
-  COUNTRIES.forEach(function(c){var o=document.createElement('option');o.value=c[0];o.textContent=c[1];sel.appendChild(o)});
-  sel.value=init.country||'';l2.appendChild(lb2);l2.appendChild(sel);f.appendChild(l2);
-  var err=document.createElement('div');err.className='err';f.appendChild(err);
-  var go=document.createElement('button');go.type='button';go.className='btn';go.textContent=btnText;
-  go.onclick=function(){
-    var n=name.value.trim();
-    if(n.length<2){err.textContent='Username needs at least 2 characters.';return}
-    if(!sel.value){err.textContent='Please choose your country.';return}
-    err.textContent='';err.style.color='';onSave({name:n,avatar:st.avatar,country:sel.value},err);
-  };
-  f.appendChild(go);host.appendChild(f);
+  if(navigator.share)b.textContent='Share';
+  r.appendChild(inp);r.appendChild(b);c.appendChild(r);
+  var n=el('div','invn','Friends joined: …');c.appendChild(n);invitesLine(n);
+  return c;
 }
-function commit(p,err){
-  if(!db){err.textContent='Sign in to save your profile.';return false}
-  me=me||{};me.name=p.name;me.avatar=p.avatar;me.country=p.country;
-  dirty=true;flush();$('onb').classList.remove('on');hud();return true;
+function profileView(host,d,self){
+  host.textContent='';
+  var card=el('div','pcard'),ban=el('div','ban');setBan(ban,d.banner);card.appendChild(ban);
+  var hd=el('div','phd'),av=avatarEl(d);av.classList.add('big');hd.appendChild(av);
+  var info=el('div','pinfo'),nm=el('div','pname',d.name);nm.appendChild(flagEl(d.country));info.appendChild(nm);
+  info.appendChild(el('div','pbio',d.bio||(self?'No description yet. Tap the pencil to add one.':'No description yet.')));
+  hd.appendChild(info);
+  if(self){
+    var eb=el('button','icon sm');eb.setAttribute('aria-label','Edit profile');
+    eb.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+    eb.onclick=function(){editing=true;buildProfile()};hd.appendChild(eb);
+  }
+  card.appendChild(hd);host.appendChild(card);
+  var g=el('div','stats');
+  g.appendChild(stat('Rank',d.rank?'#'+fmt(d.rank):'–'));g.appendChild(stat('Total clicks',fmt(d.total)));g.appendChild(stat('Best run',fmt(d.best)));
+  g.appendChild(stat('Streak',d.streak+'d'));g.appendChild(stat('Best streak',d.bestStreak+'d'));
+  g.appendChild(stat('Joined',d.joined?new Date(d.joined).toLocaleDateString(undefined,{month:'short',year:'numeric'}):'–'));
+  host.appendChild(g);
+  if(self){
+    host.appendChild(inviteCard());
+    var so=el('button','btn alt out','Sign out');so.onclick=function(){flush();auth.signOut();location.hash=''};host.appendChild(so);
+  }
+}
+function buildProfile(){
+  var host=$('vPf');
+  if(!db){signPrompt(host,'Sign in to create a profile.');return}
+  if(!me){host.textContent='';showOnboard();return}
+  if(editing){
+    editForm(host,me,true,saveProfile,needName?null:function(){editing=false;buildProfile()});
+    if(needName)host.querySelector('.err').textContent='Pick a unique username (3–16 letters, numbers or underscore).';
+    return;
+  }
+  profileView(host,{name:me.name,avatar:me.avatar,country:me.country,banner:me.banner,bio:me.bio,total:total,best:best,streak:effStreak(streak,lastDay),bestStreak:bestStreak,joined:joined,rank:ranks.total},true);
+}
+function buildUser(name){
+  var host=$('vPf');
+  if(!db){signPrompt(host,'Sign in to view player profiles.');return}
+  host.textContent='';host.appendChild(el('div','empty','Loading…'));
+  function nf(){if(userName===name){host.textContent='';host.appendChild(el('div','empty','Player not found.'))}}
+  if(!NAME_RE.test(name)){nf();return}
+  rtdb.ref('usernames/'+name.toLowerCase()).once('value').then(function(s){
+    var id=s.val();if(!id){nf();return}
+    return Promise.all([rtdb.ref('players/'+id).once('value'),rtdb.ref('profiles/'+id).once('value')]).then(function(r){
+      var v=r[0].val();if(!v){nf();return}
+      var pf=r[1].val()||{};
+      return rtdb.ref('totals').orderByValue().startAt((v.total||0)+1).once('value').then(function(c){
+        if(view!=='user'||userName!==name)return;
+        profileView(host,{name:v.name,avatar:v.avatar,country:v.country,banner:pf.banner,bio:pf.bio,total:v.total||0,best:v.best||0,streak:effStreak(v.streak||0,v.lastDay||0),bestStreak:v.bestStreak||0,joined:v.joined,rank:c.numChildren()+1},false);
+      });
+    });
+  }).catch(nf);
+}
+function picker(txt,w,h,q,cb){
+  var fi=el('input');fi.type='file';fi.accept='image/*';fi.style.display='none';
+  var b=el('button','btn alt',txt);b.type='button';b.onclick=function(){fi.click()};
+  fi.onchange=function(){if(fi.files&&fi.files[0])resizeImg(fi.files[0],w,h,q,cb)};
+  var s=el('span');s.appendChild(b);s.appendChild(fi);return s;
+}
+function editForm(host,init,full,onSave,onCancel){
+  host.textContent='';
+  var st={avatar:init.avatar||'',banner:init.banner||''};
+  var f=el('div','form'),box=full?el('div','box'):null;
+  if(full){
+    var ban=el('div','ban edit');setBan(ban,st.banner);f.appendChild(ban);
+    f.appendChild(picker('Change banner',1000,250,.7,function(d){st.banner=d;setBan(ban,d)}));
+  }
+  var pic=el('div','pic'),prev=avatarEl({name:init.name,avatar:st.avatar});pic.appendChild(prev);
+  pic.appendChild(picker('Choose photo',96,96,.8,function(d){st.avatar=d;var n=avatarEl({avatar:d});pic.replaceChild(n,pic.firstChild)}));
+  f.appendChild(pic);
+  var l1=el('div'),name=el('input');name.type='text';name.maxLength=16;name.value=init.name||'';name.placeholder='3–16 letters, numbers or _';
+  l1.appendChild(el('label',null,'Username'));l1.appendChild(name);f.appendChild(l1);
+  var l2=el('div'),sel=el('select'),o0=el('option',null,'Select your country');o0.value='';sel.appendChild(o0);
+  COUNTRIES.forEach(function(c){var o=el('option',null,c[1]);o.value=c[0];sel.appendChild(o)});
+  sel.value=init.country||'';l2.appendChild(el('label',null,'Country'));l2.appendChild(sel);f.appendChild(l2);
+  var bio;
+  if(full){var l3=el('div');bio=el('textarea');bio.maxLength=200;bio.value=init.bio||'';bio.placeholder='Tell people about yourself (200 characters)';l3.appendChild(el('label',null,'Description'));l3.appendChild(bio);f.appendChild(l3)}
+  var err=el('div','err');f.appendChild(err);
+  var btns=el('div','btns'),go2=el('button','btn',full?'Save changes':'Join the leaderboard');go2.type='button';
+  go2.onclick=function(){
+    var n=name.value.trim();
+    if(!NAME_RE.test(n)){err.textContent='Username must be 3–16 letters, numbers or underscore.';return}
+    if(!sel.value){err.textContent='Please choose your country.';return}
+    err.textContent='';onSave({name:n,avatar:st.avatar,country:sel.value,banner:st.banner,bio:bio?bio.value.trim():(init.bio||'')},err,go2);
+  };
+  if(onCancel){var cx=el('button','btn alt','Cancel');cx.type='button';cx.onclick=onCancel;btns.appendChild(cx)}
+  btns.appendChild(go2);f.appendChild(btns);
+  if(full){box.appendChild(f);host.appendChild(box)}else host.appendChild(f);
 }
 function showOnboard(){
-  profileForm($('onbHost'),{},'Join the leaderboard',function(p,err){commit(p,err)});
+  editForm($('onbHost'),{},false,saveProfile,null);
   $('onb').classList.add('on');
 }
-function stat(l,v){var d=el('div','stat');d.appendChild(el('b',null,v));d.appendChild(el('span',null,l));return d}
-function buildProfile(){
-  var host=$('pfHost');host.textContent='';
-  if(!db){
-    var e=el('div','empty','Sign in to create a profile.');
-    var sb=el('button','btn alt','Sign in');sb.style.marginTop='14px';sb.onclick=function(){$('authm').classList.add('on')};
-    e.appendChild(document.createElement('br'));e.appendChild(sb);host.appendChild(e);return;
-  }
-  if(!me){showOnboard();return}
-  var g=el('div','stats');
-  g.appendChild(stat('Rank',myRank?'#'+fmt(myRank):'–'));g.appendChild(stat('Total clicks',fmt(total)));g.appendChild(stat('Best run',fmt(best)));
-  host.appendChild(g);
-  var box=el('div','box');host.appendChild(box);
-  profileForm(box,me,'Save changes',function(p,err){if(commit(p,err)){err.textContent='Saved';err.style.color='var(--mut)'}});
-  var so=el('button','btn alt out','Sign out');so.onclick=function(){flush();auth.signOut();$('panel').classList.remove('on')};
-  host.appendChild(so);
-}
 
-hud();init();
+hud();init();route();
 })();
 </script>
 </body>
